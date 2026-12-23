@@ -1,13 +1,17 @@
 """A small object-oriented wrapper for calling a local Ollama model."""
 
+import pickle
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
+from functools import cache
+from pathlib import Path
 
 import httpx  # used by the ollama package; some of its errors come through unchanged
 import ollama
 import polars as pl
 from transformers import AutoTokenizer, AutoModel, PreTrainedTokenizerBase
 import torch
+from tqdm import tqdm
 
 from .prompts import desc_prompt
 
@@ -95,7 +99,17 @@ class OllamaClient:
         except (ConnectionError, httpx.TransportError) as error:
             raise OllamaError(f"Can't reach Ollama at {self.host}. Open the Ollama app or run: ollama serve") from error
 
-def convert_to_embeddings(text: str):
+@cache
+def load_embedding_model(model_name: str = 'sentence-transformers/all-MiniLM-L6-v2'):
+    """Load the tokenizer and model once; later calls reuse the same ones."""
+    tokenizer: PreTrainedTokenizerBase = AutoTokenizer.from_pretrained(model_name)
+    model = AutoModel.from_pretrained(model_name)
+    model.eval()
+    return tokenizer, model
+
+
+def convert_to_embeddings(text: str | list[str]):
+    """Turn one text, or a list of texts, into one 384-number vector each."""
 
     def mean_pooling(input_mask, token_embeddings):
         expanded_input_mask = (
@@ -105,10 +119,8 @@ def convert_to_embeddings(text: str):
         result = torch.sum(expanded_input_mask * token_embeddings, 1)/ torch.clamp(expanded_input_mask.sum(1), min=1e-9)
 
         return result
-    
-    model_name = 'sentence-transformers/all-MiniLM-L6-v2'
-    tokenizer: PreTrainedTokenizerBase = AutoTokenizer.from_pretrained(model_name)
-    model = AutoModel.from_pretrained(model_name)
+
+    tokenizer, model = load_embedding_model()
 
     encoded_input = tokenizer(text, padding=True, truncation=True, return_tensors='pt')
 
@@ -122,7 +134,24 @@ def convert_to_embeddings(text: str):
     return result
 
 if __name__ == "__main__":
-    result = convert_to_embeddings('hi my name is Nik and I like steak')
+    DATA_DIR = Path(__file__).resolve().parent.parent / 'data'
+    BATCH_SIZE = 64  # descriptions sent to the model at once
 
-    print('RESULT OF MEAN POOLING:')
-    print(result)
+    movies_df = pl.read_parquet(DATA_DIR / 'clean_movies_with_desc.parquet')
+    descriptions = movies_df['description'].to_list()
+
+    batches = []
+    with tqdm(total=len(descriptions), desc='Embedding descriptions', unit='movie') as progress:
+        for start in range(0, len(descriptions), BATCH_SIZE):
+            batch = descriptions[start:start + BATCH_SIZE]
+            batches.append(convert_to_embeddings(batch))
+            progress.update(len(batch))
+
+    # One row per movie, in the same order as movies_df
+    embeddings = torch.cat(batches).numpy()
+
+    save_path = DATA_DIR / 'movie_embeddings.pkl'
+    with open(save_path, 'wb') as file:
+        pickle.dump({'movieId': movies_df['movieId'].to_list(), 'embeddings': embeddings}, file)
+
+    print(f'Saved {embeddings.shape[0]} embeddings of {embeddings.shape[1]} numbers each to {save_path}')
