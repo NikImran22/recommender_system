@@ -1,0 +1,9 @@
+fastapi==0.168.3
+ipywidgets==8.1.9
+numpy==2.5.5
+ollama==0.6.5
+polars==2.2.0
+# 1.10.0 DLLs are blocked by Windows Smart App Control; retest before upgrading
+scikit-learn==1.9.1
+tqdm==4.70.2
+uvicorn==0.58.0
