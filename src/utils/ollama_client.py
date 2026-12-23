@@ -97,9 +97,14 @@ class OllamaClient:
 
 def convert_to_embeddings(text: str):
 
-    def mean_pooling():
-        ...
+    def mean_pooling(input_mask, token_embeddings):
+        expanded_input_mask = (
+            input_mask.unsqueeze(-1).expand(token_embeddings.size())
+        )
 
+        result = torch.sum(expanded_input_mask * token_embeddings, 1)/ torch.clamp(expanded_input_mask.sum(1), min=1e-9)
+
+        return result
     
     model_name = 'sentence-transformers/all-MiniLM-L6-v2'
     tokenizer: PreTrainedTokenizerBase = AutoTokenizer.from_pretrained(model_name)
@@ -112,27 +117,12 @@ def convert_to_embeddings(text: str):
     
     token_embeddings = model_output.last_hidden_state
 
-    return model_output, token_embeddings, encoded_input
+    result = mean_pooling(encoded_input['attention_mask'], token_embeddings)
+
+    return result
 
 if __name__ == "__main__":
-    model_output, token_embeddings, encoded_input = convert_to_embeddings('Hi my name is Nik and I love cats')
-    tokenizer: PreTrainedTokenizerBase = AutoTokenizer.from_pretrained('sentence-transformers/all-MiniLM-L6-v2')
-    print("MODEL OUTPUT: ")
-    print('\n')
-    print(model_output)
+    result = convert_to_embeddings('hi my name is Nik and I like steak')
 
-    print('\n')
-    print('\n')
-    print('\n')
-    print('TOKEN EMBEDINGS: ')
-    print('\n')
-    print(token_embeddings)
-    print(token_embeddings.shape)
-
-    print('ENCODED INPUT: ')
-    print(encoded_input)
-
-    print('DECODED INPUT: ')
-    print(tokenizer.decode(encoded_input['input_ids'][0]))
-    print(token_embeddings.size())
-    print(encoded_input['attention_mask'].unsqueeze(-1).expand(token_embeddings.size()))
+    print('RESULT OF MEAN POOLING:')
+    print(result)
