@@ -31,54 +31,6 @@ class NextMovieModel(nn.Module):
         raise NotImplementedError
 
 
-def hit_rate_at_k(logits: torch.Tensor, targets: torch.Tensor, k: int = 10) -> float:
-    """Share of examples whose real next movie is in the model's top k."""
-    top_k = logits.topk(k, dim=1).indices                # (B, k)
-    hits = (top_k == targets.unsqueeze(1)).any(dim=1)    # (B,) True if the target is in the top k
-    return hits.float().mean().item()
-
-
-def train_one_epoch(model, loader, optimizer, device) -> float:
-    """One pass over the training data. Returns the average loss."""
-    model.train()
-    total_loss = 0.0
-
-    for batch in tqdm(loader, desc='Training', leave=False):
-        input_movies = batch['input_movies'].to(device)  # (B, W)
-        targets = batch['target'].to(device)             # (B,)
-
-        # TODO: the four training steps
-        # 1. clear the old gradients
-        # 2. logits = model(input_movies)
-        # 3. loss = F.cross_entropy(logits, targets)
-        # 4. backpropagate and update the weights
-        loss = ...
-
-        total_loss += loss.item()
-
-    return total_loss / len(loader)
-
-
-@torch.no_grad()
-def evaluate(model, loader, device) -> tuple[float, float]:
-    """Average loss and hit rate@10 on the validation data (no weight updates)."""
-    model.eval()
-    total_loss, total_hits = 0.0, 0.0
-
-    for batch in loader:
-        input_movies = batch['input_movies'].to(device)
-        targets = batch['target'].to(device)
-
-        # TODO: get the logits and loss for this batch (same as training, minus the update steps)
-        logits = ...
-        loss = ...
-
-        total_loss += loss.item()
-        total_hits += hit_rate_at_k(logits, targets, k=10)
-
-    return total_loss / len(loader), total_hits / len(loader)
-
-
 if __name__ == '__main__':
     BATCH_SIZE = 256
     EPOCHS = 10
